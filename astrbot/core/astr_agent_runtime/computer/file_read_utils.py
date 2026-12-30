@@ -9,13 +9,10 @@ import zipfile
 from asyncio import to_thread
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
-
-import mcp
+from typing import TYPE_CHECKING, Literal
 
 from astrbot.core.agent.context.token_counter import EstimateTokenCounter
 from astrbot.core.agent.message import Message
-from astrbot.core.agent.tool import ToolExecResult
 from astrbot.core.utils.astrbot_path import get_astrbot_temp_path
 from astrbot.core.utils.media_utils import (
     IMAGE_COMPRESS_DEFAULT_MAX_SIZE,
@@ -26,6 +23,9 @@ from astrbot.core.utils.media_utils import (
 
 from .booters.base import ComputerBooter
 from .local_file_security import open_file_in_allowed_roots
+
+if TYPE_CHECKING:
+    from astrbot.core.agent.tool import ToolExecResult
 
 _MAX_FILE_READ_BYTES = 128 * 1024
 _MAX_FILE_READ_TOKENS = 25_000
@@ -778,6 +778,8 @@ async def read_file_tool_result(
         compressed_base64_data = str(compressed_payload.get("base64", "") or "")
         if not compressed_base64_data:
             return "Error reading file: compressed image payload is empty."
+        import mcp.types
+
         return mcp.types.CallToolResult(
             content=[
                 mcp.types.ImageContent(

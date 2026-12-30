@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import ssl
+import sys
 import tempfile
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -18,9 +19,6 @@ import aiohttp
 import certifi
 
 from astrbot.core import file_token_service, logger
-from astrbot.core.astr_agent_runtime.computer.computer_client import (
-    sync_skills_to_active_sandboxes,
-)
 from astrbot.core.config.default import PLUGIN_DEFAULT_REGISTRY_URL
 from astrbot.core.repository import (
     GitCloneTimeoutError,
@@ -145,6 +143,15 @@ class PluginService:
 
     async def sync_skills_after_plugin_change(self) -> None:
         try:
+            if (
+                "astrbot.core.astr_agent_runtime.computer.computer_client"
+                not in sys.modules
+            ):
+                return
+            from astrbot.core.astr_agent_runtime.computer.computer_client import (
+                sync_skills_to_active_sandboxes,
+            )
+
             await sync_skills_to_active_sandboxes()
         except Exception:
             logger.warning("Failed to sync plugin-provided skills to active sandboxes.")

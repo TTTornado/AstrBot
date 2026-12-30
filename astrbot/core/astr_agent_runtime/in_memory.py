@@ -7,19 +7,19 @@ import inspect
 from collections.abc import AsyncGenerator
 from typing import TYPE_CHECKING, Self
 
-from mcp.types import CallToolResult, TextContent
-
 from astrbot.core.agent.hooks import BaseAgentRunHooks
 from astrbot.core.agent.input import FileInput, ImageInput, PlainInput
 from astrbot.core.agent.run_context import ContextWrapper
 from astrbot.core.agent.runners.tool_loop_agent_runner import ToolLoopAgentRunner
 from astrbot.core.agent.runtime import AgentInput, AgentTurn
-from astrbot.core.agent.tool import FunctionTool, ToolSet
+from astrbot.core.agent.tool import FunctionTool, ToolSet, is_call_tool_result
 from astrbot.core.agent.tool_executor import BaseFunctionToolExecutor
 from astrbot.core.provider.entities import ProviderRequest
 from astrbot.core.provider.provider import Provider
 
 if TYPE_CHECKING:
+    from mcp.types import CallToolResult
+
     from astrbot.core.star.context import Context
 
 
@@ -50,8 +50,10 @@ class _SessionToolExecutor(BaseFunctionToolExecutor[AgentInput]):
                 raise TypeError("Session tools must return an awaitable")
             result = await pending
         if isinstance(result, str):
+            from mcp.types import CallToolResult, TextContent
+
             result = CallToolResult(content=[TextContent(type="text", text=result)])
-        if not isinstance(result, CallToolResult):
+        if not is_call_tool_result(result):
             raise TypeError("Session tools must return text or CallToolResult")
         yield result
 

@@ -1,10 +1,13 @@
-from collections.abc import AsyncGenerator
-from typing import Any, Generic
+from __future__ import annotations
 
-import mcp
+from collections.abc import AsyncGenerator
+from typing import TYPE_CHECKING, Any, Generic
 
 from .run_context import ContextWrapper, TContext
 from .tool import FunctionTool
+
+if TYPE_CHECKING:
+    import mcp
 
 
 class BaseFunctionToolExecutor(Generic[TContext]):

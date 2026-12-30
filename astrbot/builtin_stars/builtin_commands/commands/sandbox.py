@@ -2,11 +2,6 @@
 
 from astrbot.api import logger, star
 from astrbot.api.event import AstrMessageEvent, MessageEventResult
-from astrbot.core.astr_agent_runtime.computer.computer_client import (
-    create_session_booter,
-    reset_session_sandbox,
-    session_booter,
-)
 
 from ..i18n import translate
 
@@ -29,6 +24,11 @@ class SandboxCommand:
         elif ps.get("computer_use_require_admin", True) and not event.is_admin():
             msg = translate("sandbox_admin_required", locale)
         elif normalized in {"", "status"}:
+            from astrbot.core.astr_agent_runtime.computer.computer_client import (
+                create_session_booter,
+                session_booter,
+            )
+
             sandbox_cfg = ps.get("sandbox", {})
             active_booter = session_booter.get(umo)
             booter = active_booter or create_session_booter(sandbox_cfg, umo)
@@ -47,6 +47,10 @@ class SandboxCommand:
                 workspace_id=meta.get("workspace_id") or empty,
             )
         elif normalized == "reset":
+            from astrbot.core.astr_agent_runtime.computer.computer_client import (
+                reset_session_sandbox,
+            )
+
             try:
                 had_any, workspace_id = await reset_session_sandbox(self.context, umo)
             except Exception as exc:

@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import asyncio
 import copy
 import hashlib
@@ -9,7 +11,7 @@ import sys
 from contextlib import AsyncExitStack
 from datetime import timedelta
 from pathlib import Path, PureWindowsPath
-from typing import Any, Generic
+from typing import TYPE_CHECKING, Any, Generic
 
 import httpx
 from packaging.version import Version
@@ -28,6 +30,9 @@ from astrbot.core.utils.log_pipe import LogPipe
 
 from .run_context import TContext
 from .tool import FunctionTool
+
+if TYPE_CHECKING:
+    import mcp
 
 _DEFAULT_STDIO_COMMAND_ALLOWLIST = frozenset(
     {
@@ -120,11 +125,17 @@ def _is_mcp_reconnect_error(exc: BaseException) -> bool:
         True if the exception indicates a terminated or wedged MCP session
         and a reconnect is warranted.
     """
-    if "anyio" in globals() and isinstance(exc, anyio.ClosedResourceError):
+    anyio_mod = globals().get("anyio") or sys.modules.get("anyio")
+    if anyio_mod is not None and isinstance(exc, anyio_mod.ClosedResourceError):
         return True
     if isinstance(exc, TimeoutError):
         return True
-    if McpError is not None and isinstance(exc, McpError):
+    mcp_error_cls = globals().get("McpError")
+    if mcp_error_cls is None:
+        mcp_exc_mod = sys.modules.get("mcp.shared.exceptions")
+        if mcp_exc_mod is not None:
+            mcp_error_cls = getattr(mcp_exc_mod, "McpError", None)
+    if mcp_error_cls is not None and isinstance(exc, mcp_error_cls):
         error = getattr(exc, "error", None)
         if error is not None and error.code == httpx.codes.REQUEST_TIMEOUT:
             return True
@@ -132,33 +143,75 @@ def _is_mcp_reconnect_error(exc: BaseException) -> bool:
     return any(marker in message for marker in _MCP_RECONNECT_ERROR_MESSAGES)
 
 
-try:
-    import anyio
-    import mcp
-    from mcp.client.sse import sse_client
-    from mcp.shared.exceptions import McpError
-except (ModuleNotFoundError, ImportError):
-    logger.warning(
-        "Warning: Missing 'mcp' dependency, MCP services will be unavailable."
-    )
-    McpError = None  # type: ignore[assignment, unused-ignore]
+_MCP_SDK_LOADED = False
+_LAZY_MCP_ATTRS = frozenset(
+    {
+        "anyio",
+        "mcp",
+        "sse_client",
+        "McpError",
+        "streamable_http_client_legacy",
+        "streamable_http_client",
+    }
+)
 
-streamable_http_client_legacy = None
-streamable_http_client = None
 
-try:
-    from mcp.client.streamable_http import (
-        streamablehttp_client as streamable_http_client_legacy,
-    )
-except (ModuleNotFoundError, ImportError):
+def _ensure_mcp_sdk() -> None:
+    """Lazily import the ``mcp`` SDK and transport helpers on first MCP use."""
+    global _MCP_SDK_LOADED
+    if _MCP_SDK_LOADED:
+        return
+    _MCP_SDK_LOADED = True
+    mod_globals = globals()
+
     try:
-        from mcp.client.streamable_http import (
-            streamable_http_client as streamable_http_client,
-        )
+        import anyio as _anyio
+        import mcp as _mcp
+        from mcp.client.sse import sse_client as _sse_client
+        from mcp.shared.exceptions import McpError as _McpError
     except (ModuleNotFoundError, ImportError):
         logger.warning(
-            "Warning: Missing 'mcp' dependency or MCP library version too old, Streamable HTTP connection unavailable.",
+            "Warning: Missing 'mcp' dependency, MCP services will be unavailable."
         )
+        mod_globals.setdefault("McpError", None)
+    else:
+        mod_globals.setdefault("anyio", _anyio)
+        mod_globals.setdefault("mcp", _mcp)
+        mod_globals.setdefault("sse_client", _sse_client)
+        mod_globals.setdefault("McpError", _McpError)
+
+    mod_globals.setdefault("streamable_http_client_legacy", None)
+    mod_globals.setdefault("streamable_http_client", None)
+
+    try:
+        from mcp.client.streamable_http import (
+            streamablehttp_client as _streamable_http_client_legacy,
+        )
+    except (ModuleNotFoundError, ImportError):
+        try:
+            from mcp.client.streamable_http import (
+                streamable_http_client as _streamable_http_client,
+            )
+        except (ModuleNotFoundError, ImportError):
+            logger.warning(
+                "Warning: Missing 'mcp' dependency or MCP library version too old, Streamable HTTP connection unavailable.",
+            )
+        else:
+            if mod_globals["streamable_http_client"] is None:
+                mod_globals["streamable_http_client"] = _streamable_http_client
+    else:
+        if mod_globals["streamable_http_client_legacy"] is None:
+            mod_globals["streamable_http_client_legacy"] = (
+                _streamable_http_client_legacy
+            )
+
+
+def __getattr__(name: str) -> Any:
+    if name in _LAZY_MCP_ATTRS:
+        _ensure_mcp_sdk()
+        if name in globals():
+            return globals()[name]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _prepare_config(config: dict) -> dict:
@@ -619,13 +672,22 @@ class MCPClient:
         """Internal: perform the actual connection inside _run_connection's task."""
         # exit_stack is always set by _run_connection before _do_connect is called.
         assert self.exit_stack is not None
+        _ensure_mcp_sdk()
+        mcp_mod = globals().get("mcp")
+        if mcp_mod is None:
+            raise RuntimeError(
+                "Missing 'mcp' dependency, MCP services are unavailable."
+            )
+        sse_client_fn = globals().get("sse_client")
+        legacy_streamable_http = globals().get("streamable_http_client_legacy")
+        modern_streamable_http = globals().get("streamable_http_client")
         cfg = _prepare_config(mcp_server_config.copy())
 
         def logging_callback(
             msg: str | mcp.types.LoggingMessageNotificationParams,
         ) -> None:
             # Handle MCP service error logs
-            if isinstance(msg, mcp.types.LoggingMessageNotificationParams):
+            if isinstance(msg, mcp_mod.types.LoggingMessageNotificationParams):
                 if msg.level in ("warning", "error", "critical", "alert", "emergency"):
                     log_msg = f"[{msg.level.upper()}] {str(msg.data)}"
                     self.server_errlogs.append(log_msg)
@@ -663,8 +725,12 @@ class MCPClient:
                 raise Exception(error_msg)
 
             if transport_type != "streamable_http":
+                if sse_client_fn is None:
+                    raise RuntimeError(
+                        "SSE transport is not available in the installed MCP library version."
+                    )
                 # SSE transport method
-                self._streams_context = sse_client(
+                self._streams_context = sse_client_fn(
                     url=cfg["url"],
                     headers=cfg.get("headers", {}),
                     timeout=cfg.get("timeout", 5),
@@ -677,7 +743,7 @@ class MCPClient:
                 # Create a new client session
                 read_timeout = timedelta(seconds=cfg.get("session_read_timeout", 60))
                 self.session = await self.exit_stack.enter_async_context(
-                    mcp.ClientSession(
+                    mcp_mod.ClientSession(
                         *streams,
                         read_timeout_seconds=read_timeout,
                         logging_callback=logging_callback,  # type: ignore
@@ -686,17 +752,17 @@ class MCPClient:
             else:
                 timeout_seconds = cfg.get("timeout", 30)
                 sse_read_timeout_seconds = cfg.get("sse_read_timeout", 60 * 5)
-                if streamable_http_client_legacy:
+                if legacy_streamable_http:
                     timeout = timedelta(seconds=timeout_seconds)
                     sse_read_timeout = timedelta(seconds=sse_read_timeout_seconds)
-                    self._streams_context = streamable_http_client_legacy(
+                    self._streams_context = legacy_streamable_http(
                         url=cfg["url"],
                         headers=cfg.get("headers", {}),
                         timeout=timeout,
                         sse_read_timeout=sse_read_timeout,
                         terminate_on_close=cfg.get("terminate_on_close", True),
                     )
-                elif streamable_http_client:
+                elif modern_streamable_http:
                     http_client = await self.exit_stack.enter_async_context(
                         httpx.AsyncClient(
                             headers=cfg.get("headers", {}),
@@ -707,7 +773,7 @@ class MCPClient:
                             follow_redirects=True,
                         ),
                     )
-                    self._streams_context = streamable_http_client(
+                    self._streams_context = modern_streamable_http(
                         url=cfg["url"],
                         http_client=http_client,
                         terminate_on_close=cfg.get("terminate_on_close", True),
@@ -723,7 +789,7 @@ class MCPClient:
                 # Create a new client session
                 read_timeout = timedelta(seconds=cfg.get("session_read_timeout", 60))
                 self.session = await self.exit_stack.enter_async_context(
-                    mcp.ClientSession(
+                    mcp_mod.ClientSession(
                         read_stream=read_s,
                         write_stream=write_s,
                         read_timeout_seconds=read_timeout,
@@ -734,13 +800,13 @@ class MCPClient:
         else:
             validate_mcp_stdio_config(cfg)
             cfg = _prepare_stdio_env(cfg)
-            server_params = mcp.StdioServerParameters(
+            server_params = mcp_mod.StdioServerParameters(
                 **cfg,
             )
 
             def callback(msg: str | mcp.types.LoggingMessageNotificationParams) -> None:
                 # Handle MCP service error logs
-                if isinstance(msg, mcp.types.LoggingMessageNotificationParams):
+                if isinstance(msg, mcp_mod.types.LoggingMessageNotificationParams):
                     if msg.level in (
                         "warning",
                         "error",
@@ -759,7 +825,7 @@ class MCPClient:
             )
             self.exit_stack.callback(errlog.close)
             stdio_transport = await self.exit_stack.enter_async_context(
-                mcp.stdio_client(
+                mcp_mod.stdio_client(
                     server_params,
                     errlog=errlog,  # type: ignore
                 ),
@@ -767,7 +833,7 @@ class MCPClient:
 
             # Create a new client session
             self.session = await self.exit_stack.enter_async_context(
-                mcp.ClientSession(*stdio_transport),
+                mcp_mod.ClientSession(*stdio_transport),
             )
         await self.session.initialize()
 

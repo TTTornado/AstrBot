@@ -9,14 +9,13 @@ import urllib.parse
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import aiohttp
 from deprecated import deprecated
 
 from astrbot import logger
-from astrbot.core.agent.mcp_client import MCPClient, MCPTool
-from astrbot.core.agent.tool import FunctionTool, ToolSet
+from astrbot.core.agent.tool import FunctionTool, ToolSet, is_mcp_tool
 from astrbot.core.resource_settings import (
     SETTINGS_SCOPE,
     global_settings,
@@ -26,6 +25,31 @@ from astrbot.core.resource_settings import (
 )
 from astrbot.core.storage import sp
 from astrbot.core.utils.astrbot_path import get_astrbot_data_path
+
+if TYPE_CHECKING:
+    from astrbot.core.agent.mcp_client import MCPClient
+
+
+def _is_mcp_tool_instance(tool: object) -> bool:
+    cls = globals().get("MCPTool")
+    if cls is not None:
+        return isinstance(tool, cls)
+    return is_mcp_tool(tool)
+
+
+def __getattr__(name: str) -> Any:
+    if name == "MCPClient":
+        from astrbot.core.agent.mcp_client import MCPClient
+
+        globals()["MCPClient"] = MCPClient
+        return MCPClient
+    if name == "MCPTool":
+        from astrbot.core.agent.mcp_client import MCPTool
+
+        globals()["MCPTool"] = MCPTool
+        return MCPTool
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 DEFAULT_MCP_CONFIG = {"mcpServers": {}}
 
@@ -73,7 +97,7 @@ class _MCPServerRuntime:
     lifecycle_task: asyncio.Task[None]
 
 
-class _MCPClientDictView(Mapping[str, MCPClient]):
+class _MCPClientDictView(Mapping[str, "MCPClient"]):
     """Read-only view of MCP clients derived from runtime state."""
 
     def __init__(self, runtime: dict[str, _MCPServerRuntime]) -> None:
@@ -627,6 +651,19 @@ class FunctionToolManager:
         This method is idempotent. If the server is already running, the existing
         runtime is kept and the new config is ignored.
         """
+        mcp_tool_cls = globals().get("MCPTool")
+        mcp_client_cls = globals().get("MCPClient")
+        if mcp_tool_cls is None or mcp_client_cls is None:
+            from astrbot.core.agent.mcp_client import (
+                MCPClient as _MCPClient,
+            )
+            from astrbot.core.agent.mcp_client import (
+                MCPTool as _MCPTool,
+            )
+
+            mcp_tool_cls = mcp_tool_cls or _MCPTool
+            mcp_client_cls = mcp_client_cls or _MCPClient
+
         async with self._runtime_lock:
             if name in self._mcp_server_runtime or name in self._mcp_starting:
                 logger.warning(
@@ -634,9 +671,9 @@ class FunctionToolManager:
                 )
                 self._log_safe_mcp_debug_config(cfg)
                 return
-            namespace = MCPTool.server_namespace(name)
+            namespace = mcp_tool_cls.server_namespace(name)
             for other in self._mcp_server_runtime.keys() | self._mcp_starting:
-                if MCPTool.server_namespace(other) == namespace:
+                if mcp_tool_cls.server_namespace(other) == namespace:
                     raise MCPInitError(
                         f"MCP servers {name!r} and {other!r} share tool namespace "
                         f"{namespace!r}. Rename one server."
@@ -646,7 +683,7 @@ class FunctionToolManager:
         if shutdown_event is None:
             shutdown_event = asyncio.Event()
 
-        mcp_client = MCPClient()
+        mcp_client = mcp_client_cls()
         mcp_client.name = name
 
         connect_done = asyncio.Event()
@@ -664,7 +701,7 @@ class FunctionToolManager:
                 # intact. Failures are routed through connect_error instead of
                 # letting this task die silently and hitting the timeout.
                 registered_tools = [
-                    MCPTool(
+                    mcp_tool_cls(
                         mcp_tool=tool,
                         mcp_client=mcp_client,
                         mcp_server_name=name,
@@ -684,7 +721,9 @@ class FunctionToolManager:
                 existing = [
                     tool
                     for tool in self.func_list
-                    if not (isinstance(tool, MCPTool) and tool.mcp_server_name == name)
+                    if not (
+                        _is_mcp_tool_instance(tool) and tool.mcp_server_name == name
+                    )
                 ]
                 used_names = {tool.name for tool in existing}
                 for tool in registered_tools:
@@ -848,7 +887,7 @@ class FunctionToolManager:
             self.func_list = [
                 f
                 for f in self.func_list
-                if not (isinstance(f, MCPTool) and f.mcp_server_name == name)
+                if not (_is_mcp_tool_instance(f) and f.mcp_server_name == name)
             ]
             async with self._runtime_lock:
                 self._mcp_server_runtime.pop(name, None)
@@ -860,7 +899,7 @@ class FunctionToolManager:
         self.func_list = [
             f
             for f in self.func_list
-            if not (isinstance(f, MCPTool) and f.mcp_server_name == name)
+            if not (_is_mcp_tool_instance(f) and f.mcp_server_name == name)
         ]
         async with self._runtime_lock:
             self._mcp_starting.discard(name)
@@ -872,7 +911,11 @@ class FunctionToolManager:
             if not success:
                 raise Exception(error_msg)
 
-        mcp_client = MCPClient()
+        mcp_client_cls = globals().get("MCPClient")
+        if mcp_client_cls is None:
+            from astrbot.core.agent.mcp_client import MCPClient as mcp_client_cls
+
+        mcp_client = mcp_client_cls()
         try:
             logger.debug("Testing MCP server connection.")
             await mcp_client.connect_to_server(config, "test")

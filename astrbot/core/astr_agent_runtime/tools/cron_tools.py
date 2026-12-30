@@ -1,6 +1,8 @@
+from __future__ import annotations
+
 from dataclasses import asdict
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field
@@ -9,10 +11,13 @@ from pydantic.dataclasses import dataclass
 from astrbot import logger
 from astrbot.core.agent.run_context import ContextWrapper
 from astrbot.core.agent.runtime import PrincipalType, get_agent_permissions
-from astrbot.core.agent.tool import FunctionTool, ToolExecResult
+from astrbot.core.agent.tool import FunctionTool
 from astrbot.core.astr_agent_runtime.context import AstrAgentContext
 from astrbot.core.cron.manager import CronJobSchedulingError, job_principal
 from astrbot.core.platform.message_type import MessageType
+
+if TYPE_CHECKING:
+    from astrbot.core.agent.tool import ToolExecResult
 
 
 def _extract_job_session(job: Any) -> str | None:

@@ -1,14 +1,17 @@
+from __future__ import annotations
+
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Generic
-
-import mcp
+from typing import TYPE_CHECKING, Generic
 
 from astrbot.core.agent.events import RuntimeEventPayload
 from astrbot.core.agent.tool import FunctionTool
 from astrbot.core.provider.entities import LLMResponse, ProviderRequest
 
 from .run_context import ContextWrapper, TContext
+
+if TYPE_CHECKING:
+    import mcp
 
 
 class BaseAgentRunHooks(Generic[TContext]):

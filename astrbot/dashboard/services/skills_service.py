@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 import traceback
 import uuid
 import zipfile
@@ -11,14 +12,42 @@ from pathlib import Path
 from typing import Any
 
 from astrbot.core import logger
-from astrbot.core.astr_agent_runtime.computer.computer_client import (
-    _discover_bay_credentials,
-    sync_skills_to_active_sandboxes,
-)
-from astrbot.core.astr_agent_runtime.computer.neo_skill_sync import NeoSkillSyncManager
 from astrbot.core.resource_settings import update_setting
 from astrbot.core.skills.skill_manager import SkillManager
 from astrbot.core.utils.astrbot_path import get_astrbot_temp_path
+
+
+async def _sync_skills_to_active_sandboxes() -> None:
+    sync_fn = globals().get("sync_skills_to_active_sandboxes")
+    if sync_fn is not None:
+        await sync_fn()
+        return
+    if "astrbot.core.astr_agent_runtime.computer.computer_client" not in sys.modules:
+        return
+    from astrbot.core.astr_agent_runtime.computer.computer_client import (
+        sync_skills_to_active_sandboxes,
+    )
+
+    await sync_skills_to_active_sandboxes()
+
+
+def __getattr__(name: str) -> Any:
+    if name == "sync_skills_to_active_sandboxes":
+        from astrbot.core.astr_agent_runtime.computer.computer_client import (
+            sync_skills_to_active_sandboxes,
+        )
+
+        globals()[name] = sync_skills_to_active_sandboxes
+        return sync_skills_to_active_sandboxes
+    if name == "NeoSkillSyncManager":
+        from astrbot.core.astr_agent_runtime.computer.neo_skill_sync import (
+            NeoSkillSyncManager,
+        )
+
+        globals()[name] = NeoSkillSyncManager
+        return NeoSkillSyncManager
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 _SKILL_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _SKILL_FILE_MAX_BYTES = 512 * 1024
@@ -233,6 +262,10 @@ class SkillsService:
         access_token = sandbox.get("shipyard_neo_access_token", "")
 
         if not access_token and endpoint:
+            from astrbot.core.astr_agent_runtime.computer.computer_client import (
+                _discover_bay_credentials,
+            )
+
             access_token = _discover_bay_credentials(endpoint)
 
         if not endpoint or not access_token:
@@ -349,7 +382,7 @@ class SkillsService:
                 )
 
             try:
-                await sync_skills_to_active_sandboxes()
+                await _sync_skills_to_active_sandboxes()
             except Exception:
                 logger.warning("Failed to sync uploaded skills to active sandboxes.")
 
@@ -440,7 +473,7 @@ class SkillsService:
 
         if succeeded:
             try:
-                await sync_skills_to_active_sandboxes()
+                await _sync_skills_to_active_sandboxes()
             except Exception:
                 logger.warning("Failed to sync uploaded skills to active sandboxes.")
 
@@ -658,7 +691,7 @@ class SkillsService:
         target_file.write_text(content, encoding="utf-8")
 
         try:
-            await sync_skills_to_active_sandboxes()
+            await _sync_skills_to_active_sandboxes()
         except Exception:
             logger.warning("Failed to sync edited skills to active sandboxes.")
 
@@ -702,7 +735,7 @@ class SkillsService:
                 and plugin.runtime_kind == PluginRuntimeKind.SDK
                 for plugin in star_registry
             ):
-                await sync_skills_to_active_sandboxes()
+                await _sync_skills_to_active_sandboxes()
         return {"name": name, "active": bool(active)}
 
     async def delete_skill(self, data: object) -> dict:
@@ -716,7 +749,7 @@ class SkillsService:
         except ValueError as exc:
             raise SkillsServiceError(str(exc)) from exc
         try:
-            await sync_skills_to_active_sandboxes()
+            await _sync_skills_to_active_sandboxes()
         except Exception:
             logger.warning("Failed to sync deleted skills to active sandboxes.")
         return {"name": name}
@@ -869,7 +902,13 @@ class SkillsService:
             )
 
         async def _do(client):
-            sync_mgr = NeoSkillSyncManager()
+            sync_mgr_cls = globals().get("NeoSkillSyncManager")
+            if sync_mgr_cls is None:
+                from astrbot.core.astr_agent_runtime.computer.neo_skill_sync import (
+                    NeoSkillSyncManager as sync_mgr_cls,
+                )
+
+            sync_mgr = sync_mgr_cls()
             result = await sync_mgr.promote_with_optional_sync(
                 client,
                 candidate_id=candidate_id,
@@ -902,7 +941,7 @@ class SkillsService:
 
             if not did_sync_to_local:
                 try:
-                    await sync_skills_to_active_sandboxes()
+                    await _sync_skills_to_active_sandboxes()
                 except Exception:
                     logger.warning("Failed to sync skills to active sandboxes.")
 
@@ -939,7 +978,13 @@ class SkillsService:
             )
 
         async def _do(client):
-            sync_mgr = NeoSkillSyncManager()
+            sync_mgr_cls = globals().get("NeoSkillSyncManager")
+            if sync_mgr_cls is None:
+                from astrbot.core.astr_agent_runtime.computer.neo_skill_sync import (
+                    NeoSkillSyncManager as sync_mgr_cls,
+                )
+
+            sync_mgr = sync_mgr_cls()
             result = await sync_mgr.sync_release(
                 client,
                 release_id=release_id,

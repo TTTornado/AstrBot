@@ -1,7 +1,6 @@
 """Session plugin availability for registered tools and skills."""
 
-from astrbot.core.agent.mcp_client import MCPTool
-from astrbot.core.agent.tool import ToolSet
+from astrbot.core.agent.tool import ToolSet, is_mcp_tool
 from astrbot.core.platform.astr_message_event import AstrMessageEvent
 from astrbot.core.skills.skill_manager import SkillInfo
 from astrbot.core.star.star import star_registry
@@ -65,7 +64,7 @@ def filter_tools(event: AstrMessageEvent, tools: ToolSet) -> ToolSet:
     if event.plugins_name is not None:
         new_tool_set = ToolSet()
         for tool in tools.tools:
-            if isinstance(tool, MCPTool):
+            if is_mcp_tool(tool):
                 # MCP tools are not owned by plugins.
                 new_tool_set.tools.append(tool)
                 continue

@@ -31,18 +31,19 @@ Local path resolution rule:
 - In sandbox runtime, relative paths are passed through unchanged.
 """
 
+from __future__ import annotations
+
 import os
 import stat
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from astrbot.api import FunctionTool, logger
 from astrbot.api.event import MessageChain
 from astrbot.core.agent.run_context import ContextWrapper
 from astrbot.core.agent.runtime import get_agent_permissions
-from astrbot.core.agent.tool import ToolExecResult
 from astrbot.core.astr_agent_runtime.computer.computer_client import get_booter
 from astrbot.core.astr_agent_runtime.computer.file_read_utils import (
     read_file_tool_result,
@@ -71,6 +72,9 @@ from .util import (
     normalize_umo_for_workspace,
     workspace_root_for_context,
 )
+
+if TYPE_CHECKING:
+    from astrbot.core.agent.tool import ToolExecResult
 
 _IMAGE_FILE_SUFFIXES = {".bmp", ".gif", ".jpeg", ".jpg", ".png", ".webp"}
 

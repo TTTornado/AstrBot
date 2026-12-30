@@ -92,13 +92,13 @@ class ResourceRef:
 
 def tool_ref(tool) -> ResourceRef:
     """Resolve a registered tool's identity, including permission wrappers."""
-    from astrbot.core.agent.mcp_client import MCPTool
+    from astrbot.core.agent.tool import is_mcp_tool
     from astrbot.core.star.star import star_map
 
     ref = getattr(tool, "resource_ref", None)
     if ref is not None:
         return ref
-    if isinstance(tool, MCPTool):
+    if is_mcp_tool(tool):
         return ResourceRef("tool", "mcp", tool.mcp_server_name, tool.mcp_tool.name)
     plugin = star_map.get(getattr(tool, "handler_module_path", None))
     if plugin is not None:

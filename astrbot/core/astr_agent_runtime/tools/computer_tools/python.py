@@ -1,12 +1,12 @@
+from __future__ import annotations
+
 import platform
 from dataclasses import dataclass, field
-
-import mcp
+from typing import TYPE_CHECKING
 
 from astrbot.api import FunctionTool
 from astrbot.core.agent.run_context import ContextWrapper
 from astrbot.core.agent.runtime import get_agent_permissions
-from astrbot.core.agent.tool import ToolExecResult
 from astrbot.core.astr_agent_runtime.computer.booters.local import LocalPythonComponent
 from astrbot.core.astr_agent_runtime.computer.computer_client import (
     get_booter,
@@ -23,6 +23,11 @@ from .util import (
     check_local_execution_permission,
     workspace_root_for_context,
 )
+
+if TYPE_CHECKING:
+    import mcp
+
+    from astrbot.core.agent.tool import ToolExecResult
 
 _OS_NAME = platform.system()
 
@@ -66,6 +71,8 @@ async def handle_result(
     error = data.get("error", "")
     images: list[dict] = output.get("images", [])
     text: str = output.get("text", "")
+
+    import mcp.types
 
     resp = mcp.types.CallToolResult(content=[])
 

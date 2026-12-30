@@ -1,17 +1,20 @@
 """Invoke plugin tools through their existing event and result contract."""
 
+from __future__ import annotations
+
 import inspect
 import traceback
 import typing as T
 from contextlib import aclosing
-
-import mcp
 
 from astrbot import logger
 from astrbot.core.agent.run_context import ContextWrapper
 from astrbot.core.astr_agent_context import AstrAgentContext
 from astrbot.core.message.message_event_result import CommandResult, MessageEventResult
 from astrbot.core.utils.async_generator import iterate_in_task
+
+if T.TYPE_CHECKING:
+    import mcp
 
 
 async def call_local_llm_tool(

@@ -1,12 +1,16 @@
 import logging
 import sys
+from typing import TYPE_CHECKING, Any
 
-from astrbot.core.agent.tool import FunctionTool, ToolExecResult, ToolSet
+from astrbot.core.agent.tool import FunctionTool, ToolSet
 from astrbot.core.agent.tool_executor import BaseFunctionToolExecutor
 from astrbot.core.config.astrbot_config import AstrBotConfig
 from astrbot.core.star.register import register_agent as agent
 from astrbot.core.star.register import register_llm_tool as llm_tool
 from astrbot.core.storage import sp
+
+if TYPE_CHECKING:
+    from astrbot.core.agent.tool import ToolExecResult as ToolExecResult
 
 _fallback_logger = logging.getLogger("astrbot")
 _logger_cache: dict[
@@ -81,3 +85,16 @@ __all__ = [
     "logger",
     "sp",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    if name == "ToolExecResult":
+        from astrbot.core.agent.tool import ToolExecResult
+
+        globals()["ToolExecResult"] = ToolExecResult
+        return ToolExecResult
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))

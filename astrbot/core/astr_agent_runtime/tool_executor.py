@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import asyncio
 import json
 import typing as T
@@ -7,15 +9,17 @@ from collections.abc import Set as AbstractSet
 from contextlib import aclosing
 from copy import copy
 
-import mcp
-
 from astrbot import logger
 from astrbot.core.agent.handoff import HandoffTool
-from astrbot.core.agent.mcp_client import MCPTool
 from astrbot.core.agent.message import Message
 from astrbot.core.agent.run_context import ContextWrapper
 from astrbot.core.agent.runtime import get_agent_permissions
-from astrbot.core.agent.tool import FunctionTool, ToolSet
+from astrbot.core.agent.tool import (
+    FunctionTool,
+    ToolSet,
+    is_call_tool_result,
+    is_mcp_tool,
+)
 from astrbot.core.agent.tool_executor import BaseFunctionToolExecutor
 from astrbot.core.agent_wakeup import wake_main_agent
 from astrbot.core.astr_agent_runtime.context import AstrAgentContext
@@ -168,7 +172,7 @@ class FunctionToolExecutor(BaseFunctionToolExecutor[AstrAgentContext]):
                     yield r
             return
 
-        elif isinstance(tool, MCPTool):
+        elif is_mcp_tool(tool):
             async with aclosing(
                 cls._execute_mcp(tool, run_context, **tool_args)
             ) as results:
@@ -185,6 +189,8 @@ class FunctionToolExecutor(BaseFunctionToolExecutor[AstrAgentContext]):
             if isinstance(tool, _PermissionGuardedTool):
                 perm_error = await tool.check_permission(run_context)
                 if perm_error is not None:
+                    import mcp.types
+
                     yield mcp.types.CallToolResult(
                         content=[mcp.types.TextContent(type="text", text=perm_error)]
                     )
@@ -211,6 +217,8 @@ class FunctionToolExecutor(BaseFunctionToolExecutor[AstrAgentContext]):
 
             task = asyncio.create_task(_run_in_background())
             active_event_registry.register_background_task(event, task)
+            import mcp.types
+
             text_content = mcp.types.TextContent(
                 type="text",
                 text=f"Background task submitted. task_id={task_id}",
@@ -412,6 +420,8 @@ class FunctionToolExecutor(BaseFunctionToolExecutor[AstrAgentContext]):
                 _output_chat=getattr(run_context.context, "_output_chat", None),
             ),
         )
+        import mcp.types
+
         yield mcp.types.CallToolResult(
             content=[mcp.types.TextContent(type="text", text=llm_resp.completion_text)]
         )
@@ -455,6 +465,8 @@ class FunctionToolExecutor(BaseFunctionToolExecutor[AstrAgentContext]):
         task = asyncio.create_task(_run_handoff_in_background())
         active_event_registry.register_background_task(event, task)
 
+        import mcp.types
+
         text_content = mcp.types.TextContent(
             type="text",
             text=(
@@ -474,6 +486,8 @@ class FunctionToolExecutor(BaseFunctionToolExecutor[AstrAgentContext]):
         **tool_args,
     ) -> None:
         """Run the subagent handoff and, on completion, wake the main agent."""
+        import mcp.types
+
         permissions = get_agent_permissions(run_context)
         result = mcp.types.CallToolResult(content=[])
         tool_args = dict(tool_args)
@@ -488,7 +502,7 @@ class FunctionToolExecutor(BaseFunctionToolExecutor[AstrAgentContext]):
                 image_urls_prepared=True,
                 **tool_args,
             ):
-                if isinstance(r, mcp.types.CallToolResult):
+                if is_call_tool_result(r):
                     result.content.extend(r.content)
                     result.isError = result.isError or r.isError
                     if r.structuredContent is not None:
@@ -537,6 +551,8 @@ class FunctionToolExecutor(BaseFunctionToolExecutor[AstrAgentContext]):
         **tool_args,
     ) -> None:
         # run the tool
+        import mcp.types
+
         permissions = get_agent_permissions(run_context)
         result = mcp.types.CallToolResult(content=[])
         try:
@@ -546,7 +562,7 @@ class FunctionToolExecutor(BaseFunctionToolExecutor[AstrAgentContext]):
                 tool_call_timeout=getattr(tool, "execution_timeout", None) or 3600,
                 **tool_args,
             ):
-                if isinstance(r, mcp.types.CallToolResult):
+                if is_call_tool_result(r):
                     result.content.extend(r.content)
                     result.isError = result.isError or r.isError
                     if r.structuredContent is not None:
@@ -666,9 +682,11 @@ class FunctionToolExecutor(BaseFunctionToolExecutor[AstrAgentContext]):
                                     resp,
                                 )
                                 resp = resp.text
-                            if isinstance(resp, mcp.types.CallToolResult):
+                            if is_call_tool_result(resp):
                                 yield resp
                             else:
+                                import mcp.types
+
                                 text_content = mcp.types.TextContent(
                                     type="text",
                                     text=str(resp),

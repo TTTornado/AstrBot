@@ -1,8 +1,11 @@
+from __future__ import annotations
+
 import asyncio
 import json
 import uuid
 from dataclasses import dataclass as std_dataclass
 from dataclasses import field
+from typing import TYPE_CHECKING
 from urllib.parse import quote, urlsplit
 
 import aiohttp
@@ -10,9 +13,12 @@ from pydantic import Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from astrbot.core import logger
-from astrbot.core.agent.tool import FunctionTool, ToolExecResult
+from astrbot.core.agent.tool import FunctionTool
 from astrbot.core.astr_agent_runtime.context import AstrAgentContext
 from astrbot.core.storage import sp
+
+if TYPE_CHECKING:
+    from astrbot.core.agent.tool import ToolExecResult
 
 WEB_SEARCH_TOOL_NAMES = [
     "web_search_baidu",

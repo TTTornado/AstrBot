@@ -5,8 +5,6 @@ from collections.abc import AsyncGenerator, Iterator
 from contextlib import aclosing, contextmanager
 from typing import TYPE_CHECKING, Any
 
-from mcp.types import CallToolResult
-
 from astrbot.core.agent.events import (
     AgentSessionRef,
     ReasoningDelta,
@@ -30,6 +28,8 @@ from astrbot.core.pipeline.context_utils import call_event_hook
 from astrbot.core.star.star_handler import EventType
 
 if TYPE_CHECKING:
+    from mcp.types import CallToolResult
+
     from astrbot.core.astr_agent_runtime.subagents.service import SubAgentService
     from astrbot.core.provider.entities import LLMResponse, ProviderRequest
     from astrbot.core.star.context import Context

@@ -1,12 +1,19 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from pydantic import Field
 from pydantic.dataclasses import dataclass
 
 from astrbot.api import logger
 from astrbot.core.agent.run_context import ContextWrapper
-from astrbot.core.agent.tool import FunctionTool, ToolExecResult
+from astrbot.core.agent.tool import FunctionTool
 from astrbot.core.astr_agent_runtime.context import AstrAgentContext
 from astrbot.core.knowledge_base.kb_helper import KBHelper
 from astrbot.core.star.context import Context
+
+if TYPE_CHECKING:
+    from astrbot.core.agent.tool import ToolExecResult
 
 
 def check_all_kb(kb_list: list[KBHelper | None]) -> bool:

@@ -1,5 +1,7 @@
 """Public agent contexts, messages, tools, and conversation types for plugins."""
 
+from typing import TYPE_CHECKING, Any
+
 from astrbot.core.agent.config import AgentConfig, StoredAgentConfig
 from astrbot.core.agent.events import (
     ContextUsage,
@@ -71,12 +73,15 @@ from astrbot.core.agent.runtime import (
     TurnResult,
     TurnStatus,
 )
-from astrbot.core.agent.tool import FunctionTool, ToolExecResult, ToolSet
+from astrbot.core.agent.tool import FunctionTool, ToolSet
 from astrbot.core.agent.tool_executor import BaseFunctionToolExecutor
 from astrbot.core.agent_output_content import chain_from_content
 from astrbot.core.agent_service import AgentRun, AgentService, AgentSessionStatus
 from astrbot.core.astr_agent_context import AgentContextWrapper, AstrAgentContext
 from astrbot.core.db.po import Conversation
+
+if TYPE_CHECKING:
+    from astrbot.core.agent.tool import ToolExecResult as ToolExecResult
 
 __all__ = [
     "RuntimeErrorInfo",
@@ -158,3 +163,16 @@ __all__ = [
     "TurnStatus",
     "UserMessageSegment",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    if name == "ToolExecResult":
+        from astrbot.core.agent.tool import ToolExecResult
+
+        globals()["ToolExecResult"] = ToolExecResult
+        return ToolExecResult
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))

@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import asyncio
 import copy
 import inspect
@@ -12,14 +14,6 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import override
 
-from mcp.types import (
-    BlobResourceContents,
-    CallToolResult,
-    EmbeddedResource,
-    ImageContent,
-    TextContent,
-    TextResourceContents,
-)
 from tenacity import (
     AsyncRetrying,
     retry_if_exception,
@@ -35,7 +29,7 @@ from astrbot.core.agent.message import (
     ThinkPart,
     dump_messages,
 )
-from astrbot.core.agent.tool import FunctionTool, ToolSet
+from astrbot.core.agent.tool import FunctionTool, ToolSet, is_call_tool_result
 from astrbot.core.agent.tool_image_cache import CachedImage, tool_image_cache
 from astrbot.core.agent_output_content import content_from_chain
 from astrbot.core.exceptions import ConversationPersistenceError, EmptyModelOutputError
@@ -87,6 +81,8 @@ from ..tool_executor import BaseFunctionToolExecutor
 from .base import AgentState, BaseAgentRunner
 
 if T.TYPE_CHECKING:
+    from mcp.types import CallToolResult
+
     from ..conversation_events import ConversationEventWriter
 
 
@@ -99,13 +95,13 @@ class _HandleFunctionToolsResult:
     @classmethod
     def from_tool_call_result_blocks(
         cls, blocks: list[ToolCallMessageSegment]
-    ) -> "_HandleFunctionToolsResult":
+    ) -> _HandleFunctionToolsResult:
         return cls(kind="tool_call_result_blocks", tool_call_result_blocks=blocks)
 
     @classmethod
     def from_image_parts(
         cls, image_parts: list[ContentPart]
-    ) -> "_HandleFunctionToolsResult":
+    ) -> _HandleFunctionToolsResult:
         return cls(kind="image_parts", image_parts=image_parts)
 
 
@@ -292,7 +288,7 @@ class ToolLoopAgentRunner(BaseAgentRunner[TContext]):
         | None = None,
         fallback_context_limits: dict[str, int] | None = None,
         history_prefix_length: int | None = None,
-        conversation_writer: "ConversationEventWriter | None" = None,
+        conversation_writer: ConversationEventWriter | None = None,
         *,
         tool_image_max_size: int | None = None,
         **kwargs: T.Any,
@@ -1813,41 +1809,26 @@ class ToolLoopAgentRunner(BaseAgentRunner[TContext]):
             result_parts.append(
                 json.dumps(result.structuredContent, ensure_ascii=False)
             )
-        for index, content_item in enumerate(result.content):
-            if isinstance(content_item, TextContent):
-                result_parts.append(content_item.text)
-            elif isinstance(content_item, ImageContent):
-                # Cache the image instead of sending directly
-                cached_img = tool_image_cache.save_image(
-                    base64_data=content_item.data,
-                    tool_call_id=tool_call_id,
-                    tool_name=tool_name,
-                    index=index,
-                    mime_type=content_item.mimeType or "image/png",
-                )
-                result_parts.append(
-                    f"Image returned and cached at path='{cached_img.file_path}'. "
-                    f"Review the image below. Use send_message_to_user to send it to the user if satisfied, "
-                    f"with type='image' and path='{cached_img.file_path}'."
-                )
-                # Retain cached images for model review.
-                cached_images.append(cached_img)
-            elif isinstance(content_item, EmbeddedResource):
-                resource = content_item.resource
-                if isinstance(resource, TextResourceContents):
-                    result_parts.append(resource.text)
-                elif (
-                    isinstance(resource, BlobResourceContents)
-                    and resource.mimeType
-                    and resource.mimeType.startswith("image/")
-                ):
+        else:
+            from mcp.types import (
+                BlobResourceContents,
+                EmbeddedResource,
+                ImageContent,
+                TextContent,
+                TextResourceContents,
+            )
+
+            for index, content_item in enumerate(result.content):
+                if isinstance(content_item, TextContent):
+                    result_parts.append(content_item.text)
+                elif isinstance(content_item, ImageContent):
                     # Cache the image instead of sending directly
                     cached_img = tool_image_cache.save_image(
-                        base64_data=resource.blob,
+                        base64_data=content_item.data,
                         tool_call_id=tool_call_id,
                         tool_name=tool_name,
                         index=index,
-                        mime_type=resource.mimeType,
+                        mime_type=content_item.mimeType or "image/png",
                     )
                     result_parts.append(
                         f"Image returned and cached at path='{cached_img.file_path}'. "
@@ -1856,10 +1837,34 @@ class ToolLoopAgentRunner(BaseAgentRunner[TContext]):
                     )
                     # Retain cached images for model review.
                     cached_images.append(cached_img)
-                else:
-                    result_parts.append(
-                        "The tool has returned a data type that is not supported."
-                    )
+                elif isinstance(content_item, EmbeddedResource):
+                    resource = content_item.resource
+                    if isinstance(resource, TextResourceContents):
+                        result_parts.append(resource.text)
+                    elif (
+                        isinstance(resource, BlobResourceContents)
+                        and resource.mimeType
+                        and resource.mimeType.startswith("image/")
+                    ):
+                        # Cache the image instead of sending directly
+                        cached_img = tool_image_cache.save_image(
+                            base64_data=resource.blob,
+                            tool_call_id=tool_call_id,
+                            tool_name=tool_name,
+                            index=index,
+                            mime_type=resource.mimeType,
+                        )
+                        result_parts.append(
+                            f"Image returned and cached at path='{cached_img.file_path}'. "
+                            f"Review the image below. Use send_message_to_user to send it to the user if satisfied, "
+                            f"with type='image' and path='{cached_img.file_path}'."
+                        )
+                        # Retain cached images for model review.
+                        cached_images.append(cached_img)
+                    else:
+                        result_parts.append(
+                            "The tool has returned a data type that is not supported."
+                        )
         if result_parts:
             inline_result = "\n\n".join(result_parts)
             inline_result = await self._materialize_large_tool_result(
@@ -2208,7 +2213,7 @@ class ToolLoopAgentRunner(BaseAgentRunner[TContext]):
 
                 _final_resp: CallToolResult | None = None
                 async for resp in executor:
-                    if isinstance(resp, CallToolResult):
+                    if is_call_tool_result(resp):
                         res = resp
                         _final_resp = resp
                         inline_result, cached_images = await self.prepare_tool_result(
@@ -2538,7 +2543,9 @@ class ToolLoopAgentRunner(BaseAgentRunner[TContext]):
                 )
             )
             async for item in executor:
-                if isinstance(item, CallToolResult):
+                if is_call_tool_result(item):
+                    from mcp.types import ImageContent, TextContent
+
                     progress = []
                     for block in item.content:
                         if isinstance(block, TextContent):

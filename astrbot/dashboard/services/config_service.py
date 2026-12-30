@@ -4,6 +4,7 @@ import asyncio
 import copy
 import inspect
 import os
+import sys
 import traceback
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -12,8 +13,6 @@ from typing import Any, get_args
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from astrbot.core import file_token_service, logger
-from astrbot.core.astr_agent_runtime.computer import computer_client
-from astrbot.core.astr_agent_runtime.computer.booters.local import LocalShellComponent
 from astrbot.core.config.agent import normalize_agent
 from astrbot.core.config.astrbot_config import AstrBotConfig
 from astrbot.core.config.default import (
@@ -955,9 +954,21 @@ class ConfigProfileService:
             save_config(config, latest_config, is_core=True, runtime=self.runtime)
         if config_id == "default" and protected_2fa_changed:
             set_pending_totp_secret(None)
-        booter = computer_client.local_booter
-        if booter is not None and isinstance(booter.shell, LocalShellComponent):
-            await booter.shell.shutdown_sessions(invalid_only=True)
+        computer_client_mod = sys.modules.get(
+            "astrbot.core.astr_agent_runtime.computer.computer_client"
+        )
+        booter = (
+            getattr(computer_client_mod, "local_booter", None)
+            if computer_client_mod is not None
+            else None
+        )
+        if booter is not None:
+            from astrbot.core.astr_agent_runtime.computer.booters.local import (
+                LocalShellComponent,
+            )
+
+            if isinstance(booter.shell, LocalShellComponent):
+                await booter.shell.shutdown_sessions(invalid_only=True)
         if protected_2fa_changed and self.db is not None:
             await revoke_user_trusted_devices(self.db)
         await self.core_lifecycle.reload_pipeline_scheduler(config_id)

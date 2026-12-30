@@ -1,15 +1,19 @@
+from __future__ import annotations
+
 import json
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from astrbot.api import FunctionTool
 from astrbot.core.agent.run_context import ContextWrapper
-from astrbot.core.agent.tool import ToolExecResult
 from astrbot.core.astr_agent_runtime.computer.computer_client import get_booter
 from astrbot.core.astr_agent_runtime.context import AstrAgentContext
 from astrbot.core.astr_agent_runtime.tools.computer_tools.util import (
     check_admin_permission,
 )
+
+if TYPE_CHECKING:
+    from astrbot.core.agent.tool import ToolExecResult
 
 
 def _to_json(data: Any) -> str:

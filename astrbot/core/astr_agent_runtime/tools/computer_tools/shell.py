@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import json
 import os
 import shlex
@@ -5,12 +7,11 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from time import monotonic
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from astrbot.api import FunctionTool
 from astrbot.core.agent.run_context import ContextWrapper
 from astrbot.core.agent.runtime import get_agent_permissions
-from astrbot.core.agent.tool import ToolExecResult
 from astrbot.core.astr_agent_runtime.computer.booters.local import LocalShellComponent
 from astrbot.core.astr_agent_runtime.computer.computer_client import (
     get_booter,
@@ -27,6 +28,9 @@ from .util import (
     is_local_runtime,
     workspace_root_for_context,
 )
+
+if TYPE_CHECKING:
+    from astrbot.core.agent.tool import ToolExecResult
 
 
 def _shell_failed(result: dict[str, Any]) -> bool:

@@ -1,13 +1,13 @@
+from __future__ import annotations
+
 import copy
 import json
+import sys
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any, Generic
+from typing import TYPE_CHECKING, Any, Generic, TypeAlias, TypeGuard
 
-import jsonschema
-import mcp
 from deprecated import deprecated
-from jsonschema.exceptions import best_match
 from pydantic import Field, model_validator
 from pydantic.dataclasses import dataclass
 from typing_extensions import TypeVar
@@ -15,18 +15,75 @@ from typing_extensions import TypeVar
 from astrbot.core.message.message_event_result import MessageEventResult
 
 if TYPE_CHECKING:
+    import mcp
+
+    from .mcp_client import MCPTool
     from .run_context import ContextWrapper
+
+    ToolExecResult: TypeAlias = str | mcp.types.CallToolResult
+
+__all__ = [
+    "FunctionTool",
+    "ParametersType",
+    "TContext",
+    "ToolExecResult",
+    "ToolSchema",
+    "ToolSet",
+    "is_call_tool_result",
+    "is_mcp_tool",
+]
 
 TContext = TypeVar("TContext", default=Any)
 
 ParametersType = dict[str, Any]
-ToolExecResult = str | mcp.types.CallToolResult
 
 # Tool sets and permission wrappers revalidate the same schemas on every turn.
-# Reuse the fixed meta-schema, never a plugin's tool or permission decision.
-_PARAMETERS_VALIDATOR = jsonschema.Draft202012Validator(
-    jsonschema.Draft202012Validator.META_SCHEMA
-)
+# Reuse the fixed meta-schema lazily, never a plugin's tool or permission decision.
+_PARAMETERS_VALIDATOR: Any = None
+
+
+def _get_parameters_validator() -> Any:
+    """Lazily initialize and cache the Draft 2020-12 meta-schema validator."""
+    global _PARAMETERS_VALIDATOR
+    if _PARAMETERS_VALIDATOR is None:
+        import jsonschema
+
+        _PARAMETERS_VALIDATOR = jsonschema.Draft202012Validator(
+            jsonschema.Draft202012Validator.META_SCHEMA
+        )
+    return _PARAMETERS_VALIDATOR
+
+
+def is_call_tool_result(value: object) -> TypeGuard[mcp.types.CallToolResult]:
+    """Return whether ``value`` is an ``mcp.types.CallToolResult`` without importing ``mcp``."""
+    mcp_types = sys.modules.get("mcp.types")
+    if mcp_types is None:
+        return False
+    call_tool_result = getattr(mcp_types, "CallToolResult", None)
+    return call_tool_result is not None and isinstance(value, call_tool_result)
+
+
+def is_mcp_tool(tool: object) -> TypeGuard[MCPTool]:
+    """Return whether ``tool`` is an ``MCPTool`` without importing ``mcp_client``."""
+    mcp_client_mod = sys.modules.get("astrbot.core.agent.mcp_client")
+    if mcp_client_mod is None:
+        return False
+    mcp_tool_cls = getattr(mcp_client_mod, "MCPTool", None)
+    return mcp_tool_cls is not None and isinstance(tool, mcp_tool_cls)
+
+
+def __getattr__(name: str) -> Any:
+    if name == "ToolExecResult":
+        import mcp.types
+
+        result = str | mcp.types.CallToolResult
+        globals()["ToolExecResult"] = result
+        return result
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))
 
 
 def _plain_json(value: object) -> bool:
@@ -57,7 +114,7 @@ def _valid_parameters(encoded: bytes) -> bool:
     Returns:
         Whether the snapshot conforms to the tool parameter meta-schema.
     """
-    return _PARAMETERS_VALIDATOR.is_valid(json.loads(encoded))
+    return _get_parameters_validator().is_valid(json.loads(encoded))
 
 
 @dataclass
@@ -74,7 +131,7 @@ class ToolSchema:
     """The parameters of the tool, in JSON Schema format."""
 
     @model_validator(mode="after")
-    def validate_parameters(self) -> "ToolSchema":
+    def validate_parameters(self) -> ToolSchema:
         try:
             if _plain_json(self.parameters):
                 encoded = json.dumps(
@@ -89,7 +146,9 @@ class ToolSchema:
             # Non-finite numbers and other non-JSON values use the original object.
             pass
         # Preserve jsonschema.validate's error selection and original instance.
-        error = best_match(_PARAMETERS_VALIDATOR.iter_errors(self.parameters))
+        from jsonschema.exceptions import best_match
+
+        error = best_match(_get_parameters_validator().iter_errors(self.parameters))
         if error is not None:
             raise error
         return self
@@ -127,9 +186,7 @@ class FunctionTool(ToolSchema, Generic[TContext]):
     def __repr__(self) -> str:
         return f"FuncTool(name={self.name}, parameters={self.parameters}, description={self.description})"
 
-    async def call(
-        self, context: "ContextWrapper[TContext]", **kwargs
-    ) -> ToolExecResult:
+    async def call(self, context: ContextWrapper[TContext], **kwargs) -> ToolExecResult:
         """Run the tool with the given arguments. The handler field has priority."""
         raise NotImplementedError(
             "FunctionTool.call() must be implemented by subclasses or set a handler."
@@ -180,7 +237,7 @@ class ToolSet:
                 return tool
         return None
 
-    def get_light_tool_set(self) -> "ToolSet":
+    def get_light_tool_set(self) -> ToolSet:
         """Return a light tool set with only name/description."""
         light_tools = []
         for tool in self.tools:
@@ -200,7 +257,7 @@ class ToolSet:
             )
         return ToolSet(light_tools)
 
-    def get_param_only_tool_set(self) -> "ToolSet":
+    def get_param_only_tool_set(self) -> ToolSet:
         """Return a tool set with name/parameters only (no description)."""
         param_tools = []
         for tool in self.tools:
@@ -484,7 +541,7 @@ class ToolSet:
         """获取所有工具的名称列表"""
         return [tool.name for tool in self.tools]
 
-    def merge(self, other: "ToolSet") -> None:
+    def merge(self, other: ToolSet) -> None:
         """Merge another ToolSet into this one."""
         for tool in other.tools:
             self.add_tool(tool)

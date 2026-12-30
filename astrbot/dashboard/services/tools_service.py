@@ -5,7 +5,7 @@ import traceback
 from typing import Any
 
 from astrbot.core import logger
-from astrbot.core.agent.mcp_client import MCPTool, validate_mcp_stdio_config
+from astrbot.core.agent.tool import is_mcp_tool
 from astrbot.core.core_lifecycle import AstrBotCoreLifecycle
 from astrbot.core.resource_settings import (
     SETTINGS_SCOPE,
@@ -127,6 +127,8 @@ class ToolsService:
             config = self.tool_mgr.load_mcp_config()
             if name in config["mcpServers"]:
                 raise ToolsServiceError(f"Server {name} already exists")
+            from astrbot.core.agent.mcp_client import MCPTool
+
             namespace = MCPTool.server_namespace(name)
             for other, other_config in config["mcpServers"].items():
                 if not isinstance(other_config, dict):
@@ -172,6 +174,8 @@ class ToolsService:
             if is_rename:
                 if name in config["mcpServers"]:
                     raise ToolsServiceError(f"Server {name} already exists")
+                from astrbot.core.agent.mcp_client import MCPTool
+
                 namespace = MCPTool.server_namespace(name)
                 for other, other_config in config["mcpServers"].items():
                     if (
@@ -573,6 +577,8 @@ class ToolsService:
 
     @staticmethod
     def _validate_server_config(server_config: dict) -> None:
+        from astrbot.core.agent.mcp_client import validate_mcp_stdio_config
+
         try:
             validate_mcp_stdio_config(server_config)
         except ValueError as exc:
@@ -665,7 +671,7 @@ class ToolsService:
         defaults: dict,
         settings: dict,
     ) -> dict:
-        if isinstance(tool, MCPTool):
+        if is_mcp_tool(tool):
             origin = "mcp"
             origin_name = tool.mcp_server_name
             origin_display_name = origin_name

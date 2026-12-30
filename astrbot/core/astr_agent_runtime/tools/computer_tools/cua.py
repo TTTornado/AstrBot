@@ -4,14 +4,10 @@ import json
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
-
-import mcp
-from mcp.types import ContentBlock
+from typing import TYPE_CHECKING, Any
 
 from astrbot.api import FunctionTool
 from astrbot.core.agent.run_context import ContextWrapper
-from astrbot.core.agent.tool import ToolExecResult
 from astrbot.core.astr_agent_runtime.computer.computer_client import get_booter
 from astrbot.core.astr_agent_runtime.context import AstrAgentContext
 from astrbot.core.astr_agent_runtime.tools.computer_tools.util import (
@@ -20,6 +16,11 @@ from astrbot.core.astr_agent_runtime.tools.computer_tools.util import (
 from astrbot.core.astr_agent_runtime.tools.output import prepare_tool_output
 from astrbot.core.message.message_event_result import MessageChain
 from astrbot.core.utils.astrbot_path import get_astrbot_temp_path
+
+if TYPE_CHECKING:
+    from mcp.types import ContentBlock
+
+    from astrbot.core.agent.tool import ToolExecResult
 
 
 def _to_json(data: Any) -> str:
@@ -89,6 +90,8 @@ class CuaScreenshotTool(FunctionTool):
                 else:
                     payload["sent_to_user"] = False
                     payload["delivery"] = "prepared_for_caller"
+            import mcp.types
+
             image_data = payload.pop("base64", "")
             content: list[ContentBlock] = [
                 mcp.types.TextContent(type="text", text=_to_json(payload))

@@ -8,7 +8,6 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from astrbot.core.agent.input import ImageInput, InputComponent, format_input_content
-from astrbot.core.agent.mcp_client import MCPTool
 from astrbot.core.agent.message import (
     ContentPart,
     ImageURLPart,
@@ -19,7 +18,7 @@ from astrbot.core.agent.message import (
 )
 from astrbot.core.agent.run_context import ContextWrapper
 from astrbot.core.agent.runtime import AgentSessionRef, TurnResult
-from astrbot.core.agent.tool import ToolSet
+from astrbot.core.agent.tool import ToolSet, is_mcp_tool
 from astrbot.core.agent_chat import bind_chat_event
 from astrbot.core.astr_agent_runtime.delegated_session import (
     DelegatedAgentSession,
@@ -311,7 +310,7 @@ async def run_native_child(
             parent_plugin_tools.get_tool(tool.name) is tool
             or tool.handler is not None
             or tool.handler_module_path
-            or isinstance(tool, MCPTool)
+            or is_mcp_tool(tool)
             or manager.get_func(tool.name) is tool
         ):
             tool = registered_by_ref.get(tool_ref(tool))
